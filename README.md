@@ -1,5 +1,7 @@
 # 声域 SONIC ORBIT
 
+<img src="docs/media/icon.png" width="112" alt="声域 SONIC ORBIT 应用图标" />
+
 > 把此刻正在播放的声音，变成一座可环绕凝视的深空观测仪。
 
 **声域 SONIC ORBIT** 是一款 Windows 桌面 3D 音频空间可视化软件：Rust 后端通过 **WASAPI 回环（Loopback）** 直接抓取系统音频输出，在 CPU 侧完成实时 FFT 与节拍分析，再经 WebSocket 以 60 Hz 把频谱与声学遥测推送给 **Vite + Three.js** 前端，渲染成带有引力核心、星环、频谱观测池与粒子星云的实时 3D 声场。
@@ -165,17 +167,19 @@ sonic-orbit/
 │  ├─ palette.js            # 三个场景的策展参数
 │  ├─ audio.js              # AudioEngine：帧平滑、节拍、视觉增益、AGC
 │  └─ style.css             # 界面样式、响应式、动效
-├─ public/favicon.svg
+├─ public/                  # 应用图标：icon-512/192.png、favicon.ico/svg、apple-touch-icon.png
 ├─ dist/                    # Vite 生产构建产物（由 build:web 生成，内嵌进 exe）
 ├─ server/
+│  ├─ assets/icon.ico       # 编译进 exe 的 Windows 应用图标（含 16–256 多尺寸）
 │  ├─ Cargo.toml
 │  └─ src/{main,audio,engine,dsp,demo,playback}.rs
 ├─ scripts/
 │  ├─ dev.mjs               # 同时启动 Rust 后端与 Vite 开发服务器
 │  ├─ launch.mjs            # 启动已构建的桌面应用（npm start）
 │  ├─ copy-release.mjs      # 将 release exe 复制到项目根目录
+│  ├─ build-icon.py         # 由 docs/media/icon.png 重新生成 favicon / ico / PNG 图标
 │  └─ screenshot.mjs        # 可选：无头 Edge/Chrome 截图工具
-├─ docs/media/              # README 截图
+├─ docs/media/              # README 截图与 1024px 图标母版 icon.png
 ├─ vite.config.js           # Vite 配置（/api 与 /ws 代理到 8765）
 └─ package.json
 ```

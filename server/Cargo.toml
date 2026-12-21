@@ -1,0 +1,31 @@
+[package]
+name = "sonic-orbit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "声域 SONIC ORBIT — 系统音频回环采集与实时 FFT 后端"
+license = "MIT"
+
+[[bin]]
+name = "sonic-orbit"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["json", "ws", "tokio", "http1"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+rust-embed = "8"
+mime_guess = "2"
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.26"
+windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

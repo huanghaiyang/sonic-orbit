@@ -1,0 +1,23 @@
+{
+  "name": "sonic-orbit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "声域 SONIC ORBIT — 实时系统音频 3D 空间可视化",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "dev:server": "cargo run --manifest-path server/Cargo.toml -- --no-open",
+    "build:web": "vite build",
+    "build:server": "cargo build --release --manifest-path server/Cargo.toml && node scripts/copy-release.mjs",
+    "build": "npm run build:web && npm run build:server",
+    "start": "node scripts/launch.mjs",
+    "shot": "node scripts/screenshot.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
+}

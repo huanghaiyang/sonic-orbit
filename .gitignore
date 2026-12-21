@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.cache/
+.tmp/
+.profile/
+app-profile/
+*.log
+server/target/
+.DS_Store

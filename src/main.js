@@ -75,6 +75,10 @@ const state = {
   lastDockPaint: 0,
   lastMetaText: '',
   tickStart: 0,
+  mini: false,
+  miniNative: false,
+  miniChain: Promise.resolve(),
+  uiWasHidden: false,
 };
 
 try {
@@ -109,7 +113,7 @@ function finishBoot() {
   setTimeout(() => {
     document.body.classList.add('ready');
     state.ready = true;
-    if (params.get('ui') === '0') {
+    if (params.get('ui') === '0' && !state.mini) {
       document.body.classList.add('ui-hidden');
       if (state.modeKey !== 'orbit') {
         // 场景已在初始化时切换，无需再做任何事
@@ -196,7 +200,7 @@ function applyModeUi(key, instant = false) {
   root.setProperty('--acc-c', cfg.colors.c);
   root.setProperty('--acc-warm', cfg.colors.warm);
 
-  document.querySelectorAll('.mode-btn').forEach((btn) => {
+  document.querySelectorAll('.mode-btn, .mini-mode-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.mode === key);
   });
   const sw = $('modeSwitch');
@@ -301,6 +305,39 @@ function renderStatus() {
   $('captureSub').textContent = sub;
   capture.setAttribute('aria-pressed', activeLive ? 'true' : 'false');
   capture.title = activeLive ? '停止捕捉系统音频（空格）' : '开始捕捉系统音频输出（空格）';
+
+  // 小屏播放模式面板
+  const miniUi = $('miniUi');
+  if (miniUi) {
+    let miniKey = 'idle';
+    let miniLabel = '待机';
+    if (!state.wsOnline) {
+      miniKey = state.everConnected ? 'error' : 'idle';
+      miniLabel = state.busy ? state.busyLabel || '正在连接…' : state.everConnected ? '音频服务已断开' : '正在连接声场…';
+    } else if (state.busy) {
+      miniKey = 'starting';
+      miniLabel = state.busyLabel || '正在连接…';
+    } else if (mode === 'live') {
+      miniKey = 'live';
+      miniLabel = '正在聆听系统音频';
+    } else if (mode === 'demo') {
+      miniKey = 'demo';
+      miniLabel = '演示信号 · 合成声源';
+    } else if (mode === 'error') {
+      miniKey = 'error';
+      miniLabel = '音频采集中断';
+    } else {
+      miniKey = 'idle';
+      miniLabel = '待机 · 点击恢复演示';
+    }
+    miniUi.dataset.state = miniKey;
+    $('miniState').textContent = miniLabel;
+    const miniCap = $('btnMiniCapture');
+    miniCap.classList.toggle('is-live', activeLive);
+    miniCap.classList.toggle('is-busy', state.busy);
+    miniCap.setAttribute('aria-pressed', activeLive ? 'true' : 'false');
+    miniCap.title = activeLive ? '停止捕捉系统音频（空格）' : '开始捕捉系统音频输出（空格）';
+  }
 
   updateDeviceButton();
 }
@@ -708,10 +745,110 @@ document.addEventListener('fullscreenchange', () => {
 $('btnFullscreen').addEventListener('click', toggleFullscreen);
 
 function toggleUi(force) {
+  if (state.mini) return;
   const hidden = force === undefined ? !document.body.classList.contains('ui-hidden') : !!force;
   document.body.classList.toggle('ui-hidden', hidden);
   if (hidden) openPanel(false);
 }
+
+/* =========================================================================
+ * 小屏播放模式（420 方窗 · 原生置顶 / 拖动 / 还原 / 关闭）
+ * ========================================================================= */
+function updateMiniNative() {
+  const miniUi = $('miniUi');
+  if (!miniUi) return;
+  miniUi.classList.toggle('is-native', !!state.miniNative);
+}
+
+function setMini(enabled, opts = {}) {
+  const next = !!enabled;
+  if (state.mini === next && !opts.force) return state.miniChain;
+  state.mini = next;
+  document.body.classList.toggle('mini-mode', next);
+  const miniUi = $('miniUi');
+  miniUi.setAttribute('aria-hidden', next ? 'false' : 'true');
+  $('btnMini').classList.toggle('active', next);
+  $('btnMini').title = next ? '退出小屏播放模式 (M)' : '小屏播放模式 · 置顶 (M)';
+  scene.setMini(next);
+
+  const url = new URL(location.href);
+  if (next) url.searchParams.set('mini', '1');
+  else url.searchParams.delete('mini');
+  history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  document.title = next ? '声域 SONIC ORBIT · 小屏播放' : '声域 SONIC ORBIT · 3D 音频空间可视化';
+
+  if (next) {
+    state.uiWasHidden = document.body.classList.contains('ui-hidden');
+    document.body.classList.remove('ui-hidden');
+    openPanel(false);
+  } else {
+    state.uiWasHidden = false;
+    state.miniNative = false;
+  }
+  updateMiniNative();
+  requestAnimationFrame(() => scene.resize());
+
+  state.miniChain = state.miniChain
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const r = await api('/api/window/mini', { enabled: next });
+        if (state.mini !== next) return;
+        state.miniNative = !!(r && r.ok && r.native);
+        updateMiniNative();
+        if (!opts.silent && r && !r.ok) {
+          toast(r.error || '窗口置顶切换失败。', 'warn', 3000);
+        }
+      } catch {
+        if (state.mini !== next) return;
+        state.miniNative = false;
+        updateMiniNative();
+        if (!opts.silent) toast('未能切换桌面窗口置顶：音频服务未连接。', 'warn', 3000);
+      }
+    });
+  return state.miniChain;
+}
+
+function toggleMini() {
+  setMini(!state.mini);
+}
+
+async function closeMiniWindow() {
+  try {
+    const r = await api('/api/window/close', {});
+    if (r && r.ok) return;
+  } catch {
+    /* 服务不可达时尝试浏览器关闭兜底 */
+  }
+  try {
+    window.close();
+  } catch {
+    /* ignore */
+  }
+  setTimeout(() => {
+    if (!state.mini) return;
+    setMini(false, { silent: true });
+    toast('已退出小屏播放模式。', 'info', 2400);
+  }, 160);
+}
+
+$('btnMini').addEventListener('click', toggleMini);
+$('btnMiniRestore').addEventListener('click', () => setMini(false));
+$('btnMiniClose').addEventListener('click', closeMiniWindow);
+$('btnMiniCapture').addEventListener('click', toggleCapture);
+
+$('miniUi').addEventListener('click', (e) => {
+  const btn = e.target.closest('.mini-mode-btn');
+  if (!btn) return;
+  setMode(btn.dataset.mode);
+});
+
+$('miniTop').addEventListener('pointerdown', (e) => {
+  if (!state.mini || e.button !== 0) return;
+  if (e.target.closest('button')) return;
+  e.preventDefault();
+  api('/api/window/drag', {}).catch(() => {});
+});
 
 window.addEventListener('keydown', (e) => {
   const tag = (e.target && e.target.tagName) || '';
@@ -732,10 +869,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '1') setMode('orbit');
   else if (e.key === '2') setMode('pulse');
   else if (e.key === '3') setMode('abyss');
-  else if (e.key === 'h' || e.key === 'H') toggleUi();
-  else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
-  else if (e.key === 'Escape') {
-    if ($('devicePanel').classList.contains('open')) openPanel(false);
+  else if (e.key === 'm' || e.key === 'M') toggleMini();
+  else if (e.key === 'h' || e.key === 'H') {
+    if (!state.mini) toggleUi();
+  } else if (e.key === 'f' || e.key === 'F') {
+    if (!state.mini) toggleFullscreen();
+  } else if (e.key === 'Escape') {
+    if (state.mini) setMini(false);
+    else if ($('devicePanel').classList.contains('open')) openPanel(false);
     else if (document.body.classList.contains('ui-hidden')) toggleUi(false);
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     const idx = MODE_ORDER.indexOf(state.modeKey);
@@ -853,6 +994,108 @@ function drawDock(dt, now) {
 }
 
 /* =========================================================================
+ * 小屏频谱（48 根左右对称竖条，低频居中）
+ * ========================================================================= */
+const miniCanvas = $('miniSpectrum');
+const miniCtx = miniCanvas.getContext('2d');
+const MINI_BARS = 48;
+const miniSmooth = new Float32Array(MINI_BARS);
+const miniPeaks = new Float32Array(MINI_BARS);
+const miniSize = { w: 0, h: 0, dpr: 0 };
+let miniGrad = null;
+let miniGradKey = '';
+let miniGradW = 0;
+
+function miniRoundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.arcTo(x + w, y, x + w, y + rr, rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+  ctx.lineTo(x + rr, y + h);
+  ctx.arcTo(x, y + h, x, y + h - rr, rr);
+  ctx.lineTo(x, y + rr);
+  ctx.arcTo(x, y, x + rr, y, rr);
+  ctx.closePath();
+}
+
+function drawMiniSpectrum(dt) {
+  if (!state.mini) return;
+  const cssW = miniCanvas.clientWidth;
+  const cssH = miniCanvas.clientHeight;
+  if (!cssW || !cssH) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (cssW !== miniSize.w || cssH !== miniSize.h || dpr !== miniSize.dpr) {
+    miniSize.w = cssW;
+    miniSize.h = cssH;
+    miniSize.dpr = dpr;
+    miniCanvas.width = Math.round(cssW * dpr);
+    miniCanvas.height = Math.round(cssH * dpr);
+    miniGradKey = '';
+  }
+  const ctx = miniCtx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const colors = MODES[state.modeKey].colors;
+  if (!miniGrad || miniGradKey !== state.modeKey || miniGradW !== cssW) {
+    miniGrad = ctx.createLinearGradient(0, 0, cssW, 0);
+    miniGrad.addColorStop(0, colors.a);
+    miniGrad.addColorStop(0.42, colors.b);
+    miniGrad.addColorStop(0.58, colors.b);
+    miniGrad.addColorStop(1, colors.c);
+    miniGradKey = state.modeKey;
+    miniGradW = cssW;
+  }
+
+  const baseline = cssH - 4;
+  const top = 5;
+  const areaH = baseline - top - 3;
+  const barW = 4;
+  const gap = Math.max(1, (cssW - barW * MINI_BARS) / (MINI_BARS - 1));
+  const step = barW + gap;
+  const decay = Math.min(1.4, dt * 60);
+
+  // 底部基准光带
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  ctx.fillRect(0, baseline + 1, cssW, 1);
+
+  ctx.fillStyle = miniGrad;
+  for (let i = 0; i < MINI_BARS; i++) {
+    const dist = Math.abs(i - (MINI_BARS - 1) / 2) * 2;
+    const bandPos = (dist / (MINI_BARS - 1)) * 95;
+    const b0 = Math.floor(bandPos);
+    const b1 = Math.min(95, b0 + 1);
+    const f = bandPos - b0;
+    const raw = (engine.bands[b0] || 0) * (1 - f) + (engine.bands[b1] || 0) * f;
+    const sBlend = Math.min(1, dt * 19);
+    miniSmooth[i] += (raw - miniSmooth[i]) * sBlend;
+    const v = clamp(miniSmooth[i], 0, 1.12);
+    const h = 2.4 + Math.pow(v, 0.9) * areaH;
+    const x = i * step;
+    const y = baseline - h;
+
+    ctx.globalAlpha = 0.92;
+    miniRoundRect(ctx, x, y, barW, h, barW / 2);
+    ctx.fill();
+
+    miniPeaks[i] = Math.max(v, miniPeaks[i] - 0.017 * decay);
+    if (miniPeaks[i] > 0.05) {
+      const ph = 2.4 + Math.pow(clamp(miniPeaks[i], 0, 1.12), 0.9) * areaH;
+      const py = Math.max(0.5, baseline - ph - 3.2);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#ffffff';
+      miniRoundRect(ctx, x, py, barW, 1.5, 0.75);
+      ctx.fill();
+      ctx.fillStyle = miniGrad;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* =========================================================================
  * HUD 指标与节拍指示
  * ========================================================================= */
 function onBeat(strength) {
@@ -892,11 +1135,13 @@ function updateHud(now, dt) {
   // 响度
   const db = fresh && engine.rmsDb > -89.5 ? engine.rmsDb.toFixed(1) : '-∞';
   $('mDb').textContent = db;
+  $('miniDb').textContent = db;
   $('mLevelBar').style.width = `${clamp(engine.level / 1.05, 0, 1) * 100}%`;
 
   // 节拍
   const bpm = fresh && engine.bpm > 0 ? Math.round(engine.bpm) : null;
   $('mBpm').textContent = bpm ? String(bpm) : '—';
+  $('miniBpm').textContent = bpm ? String(bpm) : '—';
   if (state.wsOnline && mode === 'demo') {
     const meta = `${bpm || 122} BPM · 48 kHz`;
     if (meta !== state.lastMetaText) {
@@ -1048,6 +1293,7 @@ function loop(now) {
   scene.update(dt);
 
   drawDock(dt, now);
+  drawMiniSpectrum(dt);
   updateHud(now, dt);
 
   state.renderFrames += 1;
@@ -1062,6 +1308,7 @@ function loop(now) {
 
 setBoot(72, 'CALIBRATING OPTICS');
 renderDeviceList();
+if (params.get('mini') === '1') setMini(true, { force: true, silent: true });
 renderStatus();
 
 // 先渲染一帧以预热着色器，再接通 WebSocket
@@ -1085,6 +1332,8 @@ window.__SONIC__ = {
     toggleCapture,
     playTestTone,
     toggleUi,
+    setMini,
+    toggleMini,
     openPanel,
     refreshDevices,
     setGain: applyGain,

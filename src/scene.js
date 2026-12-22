@@ -137,6 +137,7 @@ const SCALAR_KEYS = [
   'camFov',
   'camLookY',
   'camShiftX',
+  'camShiftY',
   'camAngle',
   'camSway',
   'exposure',
@@ -162,15 +163,20 @@ const SCALAR_KEYS = [
   'vignette',
 ];
 
-function scalarFromConfig(cfg) {
+function scalarFromConfig(cfg, miniMix = 0) {
+  const cam = cfg.camera;
+  const mc = cfg.miniCamera || cam;
+  const mix = clamp(miniMix, 0, 1);
+  const lerp = (a, b) => a + (b - a) * mix;
   return {
-    camDist: cfg.camera.dist,
-    camHeight: cfg.camera.height,
-    camFov: cfg.camera.fov,
-    camLookY: cfg.camera.lookY,
-    camShiftX: cfg.camera.lookX ?? 0,
-    camAngle: cfg.camera.angle,
-    camSway: cfg.camera.sway,
+    camDist: lerp(cam.dist, mc.dist ?? cam.dist),
+    camHeight: lerp(cam.height, mc.height ?? cam.height),
+    camFov: lerp(cam.fov, mc.fov ?? cam.fov),
+    camLookY: lerp(cam.lookY, mc.lookY ?? cam.lookY),
+    camShiftX: (cam.lookX ?? 0) * (1 - mix),
+    camShiftY: (mc.shiftY ?? 0) * mix,
+    camAngle: cam.angle,
+    camSway: lerp(cam.sway, mc.sway ?? cam.sway),
     exposure: cfg.exposure,
     bloomStrength: cfg.bloom.strength,
     bloomRadius: cfg.bloom.radius,
@@ -212,6 +218,9 @@ export class AudioScene {
     this.camKick = 0;
     this.bloomScale = 1;
     this.autoOrbit = true;
+    this.mini = false;
+    this.miniMix = 0;
+    this._appliedShift = -1;
 
     this.pointer = { x: 0, y: 0 };
     this.pointerTarget = { x: 0, y: 0 };
@@ -790,6 +799,7 @@ export class AudioScene {
 
   _bindEvents() {
     this._onPointerMove = (e) => {
+      if (this.mini) return;
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
       this.pointerTarget.x = clamp((e.clientX / w) * 2 - 1, -1, 1);
@@ -814,6 +824,8 @@ export class AudioScene {
     this.pixelRatio = PR_PARAM ?? Math.min(window.devicePixelRatio || 1, 1.5);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this._appliedShift = -1;
+    this._applyViewShift(this.state?.camShiftY || 0);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);
@@ -843,6 +855,28 @@ export class AudioScene {
     this.autoOrbit = !!enabled;
   }
 
+  setMini(enabled) {
+    this.mini = !!enabled;
+    if (this.mini) {
+      this.pointerTarget.x = 0;
+      this.pointerTarget.y = 0;
+    }
+  }
+
+  // 小屏模式下通过镜头位移把画面主体抬升到 Dock 上方的可视区域
+  _applyViewShift(shiftY) {
+    const val = Math.max(0, Number(shiftY) || 0);
+    if (Math.abs(val - this._appliedShift) < 0.0003) return;
+    this._appliedShift = val;
+    const w = this._size.w || Math.max(1, window.innerWidth);
+    const h = this._size.h || Math.max(1, window.innerHeight);
+    if (val > 0.0004) {
+      this.camera.setViewOffset(w, h, 0, val * h, w, h);
+    } else {
+      this.camera.clearViewOffset();
+    }
+  }
+
   triggerBeat(strength = 1) {
     const st = clamp(strength, 0, 1.2);
     this.beatE = Math.max(this.beatE, st);
@@ -866,7 +900,10 @@ export class AudioScene {
 
     // 连续插值到目标场景参数
     const colorMorph = 1 - Math.exp(-dt * 1.8);
-    const target = scalarFromConfig(cfg);
+    const miniTarget = this.mini ? 1 : 0;
+    this.miniMix += (miniTarget - this.miniMix) * (1 - Math.exp(-dt * 3.2));
+    if (Math.abs(miniTarget - this.miniMix) < 0.0005) this.miniMix = miniTarget;
+    const target = scalarFromConfig(cfg, this.miniMix);
     for (const k of SCALAR_KEYS) s[k] += (target[k] - s[k]) * mBlend;
     for (const k of COLOR_KEYS) this.colors[k].lerp(this.targetColors[k], colorMorph);
     for (let i = 0; i < 3; i++) {
@@ -916,6 +953,7 @@ export class AudioScene {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    this._applyViewShift(s.camShiftY);
 
     // ---------- 星云天穹 ----------
     this.nebula.position.copy(this.camera.position);

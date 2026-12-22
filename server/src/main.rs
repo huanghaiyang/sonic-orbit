@@ -5,6 +5,7 @@ mod demo;
 mod dsp;
 mod engine;
 mod playback;
+mod window;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -134,6 +135,58 @@ async fn api_stop(State(app): State<AppState>) -> Json<Value> {
     Json(json!({ "ok": true, "status": status }))
 }
 
+#[derive(Deserialize)]
+struct MiniRequest {
+    enabled: bool,
+}
+
+async fn api_window_mini(Json(req): Json<MiniRequest>) -> Json<Value> {
+    let enabled = req.enabled;
+    let result = tokio::task::spawn_blocking(move || {
+        if enabled {
+            window::enter_mini()
+        } else {
+            window::exit_mini()
+        }
+    })
+    .await;
+    match result {
+        Ok(Ok(info)) => Json(json!({
+            "ok": true,
+            "enabled": enabled,
+            "native": info.native,
+            "width": info.width,
+            "height": info.height,
+        })),
+        Ok(Err(error)) => Json(json!({
+            "ok": false,
+            "enabled": enabled,
+            "native": false,
+            "error": error,
+        })),
+        Err(e) => Json(json!({
+            "ok": false,
+            "enabled": enabled,
+            "native": false,
+            "error": format!("窗口任务异常：{e}"),
+        })),
+    }
+}
+
+async fn api_window_drag() -> Json<Value> {
+    let native = tokio::task::spawn_blocking(window::start_drag)
+        .await
+        .unwrap_or(false);
+    Json(json!({ "ok": native, "native": native }))
+}
+
+async fn api_window_close() -> Json<Value> {
+    let native = tokio::task::spawn_blocking(window::close_window)
+        .await
+        .unwrap_or(false);
+    Json(json!({ "ok": native, "native": native }))
+}
+
 async fn ws_handler(ws: WebSocketUpgrade, State(app): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| ws_loop(socket, app))
 }
@@ -245,8 +298,17 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path, depth: u8) -
 }
 
 /// 以无边框应用窗口方式启动 Edge / Chrome；找不到 Chromium 系浏览器时回退到系统默认浏览器。
-fn open_app_window(port: u16, fresh_profile: bool) {
-    let url = format!("http://127.0.0.1:{port}/");
+fn open_app_window(port: u16, fresh_profile: bool, mini: bool) {
+    let url = if mini {
+        format!("http://127.0.0.1:{port}/?mini=1")
+    } else {
+        format!("http://127.0.0.1:{port}/")
+    };
+    let window_size = if mini {
+        "--window-size=460,480"
+    } else {
+        "--window-size=1600,1000"
+    };
     let mut browsers: Vec<PathBuf> = Vec::new();
     if let Ok(pf) = std::env::var("ProgramFiles") {
         browsers.push(PathBuf::from(&pf).join("Google/Chrome/Application/chrome.exe"));
@@ -283,7 +345,7 @@ fn open_app_window(port: u16, fresh_profile: bool) {
         cmd.arg(format!("--app={url}"))
             .arg(format!("--user-data-dir={}", profile_root.display()))
             .arg(format!("--disk-cache-dir={}", profile_root.join("cache").display()))
-            .arg("--window-size=1600,1000")
+            .arg(window_size)
             .arg("--no-first-run")
             .arg("--no-default-browser-check")
             .arg("--disable-features=Translate,msEdgeSidebarV2,msEdgeSplitScreen")
@@ -405,16 +467,18 @@ fn run_selftest() {
 
 fn print_help() {
     println!(
-        "声域 SONIC ORBIT {VERSION}\n\n用法: sonic-orbit [选项]\n  --port <端口>     监听端口 (默认 8765)\n  --host <地址>     监听地址 (默认 127.0.0.1)\n  --no-open         不自动打开应用窗口\n  --no-autoclose    关闭最后一个窗口后不自动退出\n  --probe           列出可用音频输出设备并退出\n  --selftest        离线运行内置演示信号分析测试\n  -h, --help        显示帮助"
+        "声域 SONIC ORBIT {VERSION}\n\n用法: sonic-orbit [选项]\n  --port <端口>     监听端口 (默认 8765)\n  --host <地址>     监听地址 (默认 127.0.0.1)\n  --mini            以小屏置顶播放模式启动应用窗口\n  --no-open         不自动打开应用窗口\n  --no-autoclose    关闭最后一个窗口后不自动退出\n  --probe           列出可用音频输出设备并退出\n  --selftest        离线运行内置演示信号分析测试\n  -h, --help        显示帮助"
     );
 }
 
 #[tokio::main]
 async fn main() {
+    window::init();
     let mut port: u16 = 8765;
     let mut host = "127.0.0.1".to_string();
     let mut open = true;
     let mut autoclose = true;
+    let mut mini = false;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
@@ -433,6 +497,7 @@ async fn main() {
             }
             "--no-open" => open = false,
             "--no-autoclose" => autoclose = false,
+            "--mini" => mini = true,
             "--probe" => {
                 match audio::list_devices() {
                     Ok(devices) => {
@@ -466,6 +531,9 @@ async fn main() {
         .route("/api/start", post(api_start))
         .route("/api/stop", post(api_stop))
         .route("/api/test-tone", post(api_test_tone))
+        .route("/api/window/mini", post(api_window_mini))
+        .route("/api/window/drag", post(api_window_drag))
+        .route("/api/window/close", post(api_window_close))
         .route("/ws", get(ws_handler))
         .fallback(static_handler)
         .with_state(app.clone());
@@ -482,7 +550,7 @@ async fn main() {
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log(&format!("port {port} already in use; assuming another instance is running"));
             if open {
-                open_app_window(port, false);
+                open_app_window(port, false, mini);
             }
             return;
         }
@@ -497,7 +565,7 @@ async fn main() {
         let port_copy = port;
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(250));
-            open_app_window(port_copy, true);
+            open_app_window(port_copy, true, mini);
         });
     }
 

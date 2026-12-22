@@ -2105,3 +2105,483 @@ body.ready .transport {
     animation: none;
   }
 }
+/* =========================================================================
+ * 小屏播放模式（紧凑 420 方窗 · 置顶悬浮）
+ * ========================================================================= */
+body.mini-mode .topbar,
+body.mini-mode .hero,
+body.mini-mode .left-bottom,
+body.mini-mode .mode-switch,
+body.mini-mode .transport,
+body.mini-mode .panel,
+body.mini-mode .hidden-hint,
+body.mini-mode .boot {
+  display: none !important;
+}
+
+body.mini-mode .atmosphere {
+  background:
+    radial-gradient(125% 95% at 50% 44%, rgba(2, 4, 12, 0) 46%, rgba(2, 4, 12, 0.52) 100%),
+    linear-gradient(180deg, rgba(2, 4, 12, 0.66) 0%, rgba(2, 4, 12, 0) 18%, rgba(2, 4, 12, 0) 60%, rgba(2, 4, 12, 0.82) 100%);
+}
+
+.mini-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  gap: 10px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.28s ease,
+    visibility 0.28s ease;
+}
+
+body.mini-mode .mini-ui {
+  opacity: 1;
+  visibility: visible;
+}
+
+.mini-top {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 7px 9px;
+  border-radius: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: linear-gradient(180deg, rgba(13, 20, 40, 0.72), rgba(6, 10, 22, 0.52));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  cursor: grab;
+  touch-action: none;
+}
+
+.mini-top:active {
+  cursor: grabbing;
+}
+
+.mini-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mini-logo {
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+  display: block;
+  flex: none;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+}
+
+.mini-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1;
+}
+
+.mini-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+  text-shadow: 0 0 16px color-mix(in srgb, var(--acc-a) 42%, transparent);
+}
+
+.mini-en {
+  font-family: var(--font-en);
+  font-size: 8px;
+  letter-spacing: 0.22em;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.mini-win-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.mini-pin {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--acc-a) 78%, #ffffff);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc-a) 22%, transparent), color-mix(in srgb, var(--acc-b) 20%, transparent));
+  border: 1px solid color-mix(in srgb, var(--acc-a) 36%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+
+.mini-ui.is-native .mini-pin {
+  display: inline-flex;
+}
+
+.mini-pin svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+.mini-win-btn {
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-dim);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.mini-win-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.mini-win-btn:hover {
+  color: #fff;
+  background: color-mix(in srgb, var(--acc-a) 20%, rgba(255, 255, 255, 0.06));
+  border-color: color-mix(in srgb, var(--acc-a) 42%, transparent);
+}
+
+.mini-win-btn:active {
+  transform: scale(0.92);
+}
+
+.mini-win-btn.mini-close:hover {
+  color: #fff;
+  background: rgba(255, 77, 109, 0.72);
+  border-color: rgba(255, 128, 148, 0.65);
+}
+
+.mini-dock {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px 12px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--acc-a) 9%, transparent) 0%, transparent 42%),
+    linear-gradient(180deg, rgba(11, 17, 34, 0.7), rgba(5, 8, 18, 0.64));
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+
+#miniSpectrum {
+  display: block;
+  width: 100%;
+  height: 50px;
+}
+
+.mini-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+  padding: 0 2px;
+}
+
+.mini-now {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mini-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: rgba(180, 196, 224, 0.36);
+  box-shadow: 0 0 0 3px rgba(180, 196, 224, 0.08);
+  transition:
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.mini-ui[data-state='live'] .mini-led {
+  background: #7dffc9;
+  box-shadow:
+    0 0 0 3px rgba(125, 255, 201, 0.14),
+    0 0 14px rgba(125, 255, 201, 0.8);
+  animation: miniLedBreath 1.9s ease-in-out infinite;
+}
+
+.mini-ui[data-state='demo'] .mini-led {
+  background: var(--acc-a);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--acc-a) 16%, transparent),
+    0 0 14px color-mix(in srgb, var(--acc-a) 70%, transparent);
+}
+
+.mini-ui[data-state='starting'] .mini-led {
+  background: #ffd166;
+  box-shadow:
+    0 0 0 3px rgba(255, 209, 102, 0.16),
+    0 0 12px rgba(255, 209, 102, 0.7);
+  animation: miniLedBreath 1s ease-in-out infinite;
+}
+
+.mini-ui[data-state='error'] .mini-led {
+  background: #ff5c7a;
+  box-shadow:
+    0 0 0 3px rgba(255, 92, 122, 0.18),
+    0 0 12px rgba(255, 92, 122, 0.75);
+}
+
+.mini-state {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: none;
+}
+
+.mini-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.mini-stat b {
+  font-family: var(--font-en);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.mini-stat em {
+  font-style: normal;
+  font-family: var(--font-en);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+}
+
+.mini-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.mini-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.mini-mode-btn {
+  height: 26px;
+  min-width: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.mini-mode-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.mini-mode-btn.active {
+  color: #041019;
+  font-weight: 700;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc-a) 86%, #ffffff), color-mix(in srgb, var(--acc-b) 82%, #ffffff));
+  box-shadow:
+    0 4px 14px color-mix(in srgb, var(--acc-a) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.mini-capture {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: linear-gradient(135deg, var(--acc-a), var(--acc-b) 58%, var(--acc-c));
+  box-shadow:
+    0 8px 22px color-mix(in srgb, var(--acc-c) 36%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.25s ease,
+    background 0.3s ease;
+}
+
+.mini-capture:hover {
+  transform: scale(1.05);
+}
+
+.mini-capture:active {
+  transform: scale(0.94);
+}
+
+.mini-capture-core {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #041019;
+  box-shadow: 0 0 0 2px rgba(4, 16, 25, 0.18);
+  transition:
+    border-radius 0.24s ease,
+    background 0.24s ease,
+    width 0.24s ease,
+    height 0.24s ease;
+}
+
+.mini-capture.is-live {
+  background: linear-gradient(135deg, #9bffd8, #46d9a8 62%, #1eae96);
+  box-shadow:
+    0 8px 24px rgba(70, 217, 168, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.mini-capture.is-live .mini-capture-core {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+}
+
+.mini-capture.is-live::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(125, 255, 201, 0.75);
+  animation: miniPulse 1.9s ease-out infinite;
+  pointer-events: none;
+}
+
+.mini-capture.is-busy {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.1));
+}
+
+.mini-capture.is-busy .mini-capture-core {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: transparent;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #ffffff;
+  box-shadow: none;
+  animation: spin 0.85s linear infinite;
+}
+
+body.mini-mode .toast {
+  top: auto;
+  bottom: 176px;
+  max-width: calc(100vw - 28px);
+  padding: 9px 13px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+body.mini-mode .toast.show {
+  transform: translate(-50%, 0);
+}
+
+body.mini-mode .toast {
+  transform: translate(-50%, 8px);
+}
+
+@keyframes miniLedBreath {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+@keyframes miniPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-capture.is-live::after,
+  .mini-led {
+    animation: none !important;
+  }
+}

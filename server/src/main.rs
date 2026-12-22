@@ -349,6 +349,8 @@ fn open_app_window(port: u16, fresh_profile: bool, mini: bool) {
             .arg("--no-first-run")
             .arg("--no-default-browser-check")
             .arg("--disable-features=Translate,msEdgeSidebarV2,msEdgeSplitScreen")
+            // 避免 Edge 全新配置首次启动时弹出登录同步引导窗（会以模态窗禁用并遮挡小屏窗口）。
+            .arg("--disable-sync")
             .arg("--disable-background-networking")
             .env("TEMP", profile_root.join("tmp"))
             .env("TMP", profile_root.join("tmp"));

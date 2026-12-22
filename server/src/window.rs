@@ -54,20 +54,21 @@ mod imp {
         DWMWCP_DEFAULT, DWMWCP_ROUND,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn,
-        HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        ClientToScreen, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow,
+        SetWindowRgn, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::HiDpi::{
         GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-        GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, IsWindow, IsWindowVisible,
-        IsZoomed, PostMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement,
-        SetWindowPos, ShowWindow, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, WM_CLOSE, WS_CAPTION,
-        WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
+        GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, IsWindow,
+        IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPlacement, SetWindowPos, ShowWindow, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE,
+        WM_CLOSE, WS_CAPTION, WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+        WS_THICKFRAME,
     };
 
     /// 小屏窗口的逻辑尺寸（96 DPI 下的 CSS 像素，与前端 `.mini-ui` 布局一致）。
@@ -208,15 +209,63 @@ mod imp {
         )
     }
 
-    /// 用圆角窗口区域仅保留标题栏下方的小屏页面内容区，实现真正无边框观感。
-    fn apply_mini_region(hwnd: HWND, w: i32, win_h: i32, titlebar: i32, radius: i32) {
+    #[derive(Clone, Copy, PartialEq, Eq, Default)]
+    struct ClientInsets {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Default)]
+    struct ViewportMetrics {
+        insets: ClientInsets,
+        client_w: i32,
+        client_h: i32,
+    }
+
+    /// 读取窗口客户区相对窗口矩形的内缩量与客户区尺寸（物理像素）。
+    /// Chromium 无边框 `--app` 窗口在 Win11 下左右/底部仍会保留约 7 DIP 的不可见缩放边，
+    /// 若不按客户区反推尺寸，页面视口会小于窗口、在四周露出黑边（底框）。
+    fn viewport_metrics(hwnd: HWND) -> ViewportMetrics {
+        unsafe {
+            let mut wr = RECT::default();
+            let mut cr = RECT::default();
+            let mut origin = POINT::default();
+            if GetWindowRect(hwnd, &mut wr).is_err()
+                || GetClientRect(hwnd, &mut cr).is_err()
+                || !ClientToScreen(hwnd, &mut origin).as_bool()
+            {
+                return ViewportMetrics::default();
+            }
+            let win_w = (wr.right - wr.left).max(0);
+            let win_h = (wr.bottom - wr.top).max(0);
+            let left = origin.x - wr.left;
+            let top = origin.y - wr.top;
+            let client_w = (cr.right - cr.left).max(0);
+            let client_h = (cr.bottom - cr.top).max(0);
+            ViewportMetrics {
+                insets: ClientInsets {
+                    left,
+                    top,
+                    right: (win_w - left - client_w).max(0),
+                    bottom: (win_h - top - client_h).max(0),
+                },
+                client_w,
+                client_h,
+            }
+        }
+    }
+
+    /// 用圆角窗口区域仅保留网页视口区域（裁掉 Chromium 自绘标题栏与所有非客户区黑边）。
+    fn apply_mini_region(hwnd: HWND, page_x: i32, page_y: i32, w: i32, h: i32, radius: i32) {
         let diameter = radius * 2;
         let region = unsafe {
             CreateRoundRectRgn(
-                0,
-                titlebar,
-                w + 1,
-                win_h + 1,
+                page_x,
+                page_y,
+                page_x + w + 1,
+                page_y + h + 1,
                 diameter.max(2),
                 diameter.max(2),
             )
@@ -231,6 +280,83 @@ mod imp {
                 let _ = DeleteObject(HGDIOBJ(region.0));
             }
         }
+    }
+
+    /// 将窗口排布为：网页可视区恰好 w×w 物理像素、贴靠工作区右下角并裁出圆角。
+    /// 窗口本身会被放大到「客户区 = 页面视口 + 自绘标题栏 + 不可见边框」，再整体平移，
+    /// 使网页视口对齐目标位置，避免任何黑边进入可见区域。
+    fn layout_mini(hwnd: HWND, after: HWND, err_label: &str) -> Result<WindowInfo, String> {
+        let (w, _) = target_metrics(hwnd);
+        let (titlebar, radius) = clipped_frame(hwnd);
+        let page_h = w;
+        let (page_screen_x, page_screen_y) = mini_position(hwnd, w, page_h);
+
+        let initial = viewport_metrics(hwnd);
+        let mut win_w = w + initial.insets.left + initial.insets.right;
+        let mut win_h = titlebar + page_h + initial.insets.top + initial.insets.bottom;
+        let mut page_x = initial.insets.left;
+        let mut page_y = initial.insets.top + titlebar;
+
+        for _ in 0..4 {
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    Some(after),
+                    page_screen_x - page_x,
+                    page_screen_y - page_y,
+                    win_w,
+                    win_h,
+                    SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                )
+                .map_err(|e| format!("{err_label}：{e}"))?;
+            }
+            let next = viewport_metrics(hwnd);
+            let next_win_w = w + next.insets.left + next.insets.right;
+            let next_win_h = titlebar + page_h + next.insets.top + next.insets.bottom;
+            let next_page_x = next.insets.left;
+            let next_page_y = next.insets.top + titlebar;
+            let converged = next.client_w == w
+                && next.client_h == titlebar + page_h
+                && next_page_x == page_x
+                && next_page_y == page_y
+                && next_win_w == win_w
+                && next_win_h == win_h;
+            page_x = next_page_x;
+            page_y = next_page_y;
+            win_w = next_win_w;
+            win_h = next_win_h;
+            if converged {
+                break;
+            }
+        }
+        // 用最终内缩量再落定一次位置/尺寸，确保网页视口左上角精确落在目标点。
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(after),
+                page_screen_x - page_x,
+                page_screen_y - page_y,
+                win_w,
+                win_h,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            )
+            .map_err(|e| format!("{err_label}：{e}"))?;
+        }
+        let final_metrics = viewport_metrics(hwnd);
+        apply_mini_region(
+            hwnd,
+            final_metrics.insets.left,
+            final_metrics.insets.top + titlebar,
+            w,
+            page_h,
+            radius,
+        );
+        set_corner_pref(hwnd, DWMWCP_ROUND);
+        Ok(WindowInfo {
+            native: true,
+            width: w as u32,
+            height: page_h as u32,
+        })
     }
 
     fn mini_position(hwnd: HWND, w: i32, h: i32) -> (i32, i32) {
@@ -275,29 +401,7 @@ mod imp {
             .map(|m| m.contains_key(&key))
             .unwrap_or(false);
         if already {
-            let (w, h) = target_metrics(hwnd);
-            let (titlebar, radius) = clipped_frame(hwnd);
-            let win_h = h + titlebar;
-            let (x, y) = mini_position(hwnd, w, h);
-            unsafe {
-                SetWindowPos(
-                    hwnd,
-                    Some(HWND_TOPMOST),
-                    x,
-                    y - titlebar,
-                    w,
-                    win_h,
-                    SWP_SHOWWINDOW,
-                )
-                .map_err(|e| format!("置顶小屏窗口失败：{e}"))?;
-            }
-            apply_mini_region(hwnd, w, win_h, titlebar, radius);
-            set_corner_pref(hwnd, DWMWCP_ROUND);
-            return Ok(WindowInfo {
-                native: true,
-                width: w as u32,
-                height: h as u32,
-            });
+            return layout_mini(hwnd, HWND_TOPMOST, "置顶小屏窗口失败");
         }
 
         let (was_zoomed, was_iconic, placement, style) = unsafe {
@@ -332,36 +436,28 @@ mod imp {
                 | WS_MAXIMIZE.0))
             | WS_POPUP.0;
 
-        let (w, h) = target_metrics(hwnd);
-        let (titlebar, radius) = clipped_frame(hwnd);
-        let win_h = h + titlebar;
-        let (x, y) = mini_position(hwnd, w, h);
-
         unsafe {
             SetWindowLongPtrW(hwnd, GWL_STYLE, mini_style as isize);
-            SetWindowPos(
+            // 先让新样式生效并重新计算客户区，再按实际内缩量排布页面视口。
+            let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOPMOST),
-                x,
-                y - titlebar,
-                w,
-                win_h,
-                SWP_FRAMECHANGED | SWP_SHOWWINDOW,
-            )
-            .map_err(|e| format!("进入小屏置顶模式失败：{e}"))?;
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            );
+        }
+        let info = layout_mini(hwnd, HWND_TOPMOST, "进入小屏置顶模式失败")?;
+        unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
-        apply_mini_region(hwnd, w, win_h, titlebar, radius);
-        set_corner_pref(hwnd, DWMWCP_ROUND);
 
         if let Ok(mut map) = saved_map().lock() {
             map.insert(key, SavedWindow { style, placement });
         }
-        Ok(WindowInfo {
-            native: true,
-            width: w as u32,
-            height: h as u32,
-        })
+        Ok(info)
     }
 
     pub fn exit_mini() -> Result<WindowInfo, String> {
